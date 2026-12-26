@@ -87,6 +87,9 @@ namespace DcLootRoll
     //     Group::GetRoll, which requires isValid() (Group.cpp:2680), and an
     //     invalidated roll stays in the group's list looking answerable, and
     //   * the bot is a voter on this roll and has not voted yet, and
+    //   * at least one vote is allowed by rollVoteMask and CanPlayerNeed
+    //     (Roll::IsVoteAllowed, Group.cpp:120) — otherwise CountRollVote
+    //     refuses every vote and leaves the roll NOT_EMITED_YET forever, and
     //   * the roll's loot object, IF it has one, still holds items, and
     //   * the item template resolves (the action skips the roll otherwise).
     // A null Loot* on a VALID roll is deliberately votable — CountRollVote only

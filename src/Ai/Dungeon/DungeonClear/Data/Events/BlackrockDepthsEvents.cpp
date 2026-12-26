@@ -323,13 +323,15 @@ namespace
             return ObjectiveArriveResult::Done;
         }
 
-        // BuyItemFromVendorSlot reads the session's open vendor list first; a bot
-        // that last traded elsewhere would index someone else's stock.
-        bot->GetSession()->SetCurrentVendor(plugger->GetEntry());
+        // BuyItemFromVendorSlot (Player.cpp:11337) only uses a session vendor
+        // list when GetCurrentVendorGuid() matches the vendor being bought from;
+        // bind Plugger's GUID with entry 0 (his own creature vendor list), then
+        // clear the window after buying so no stale binding survives.
+        bot->GetSession()->SetCurrentVendor(plugger->GetGUID(), 0);
         uint32 const want = AleMugsNeeded() - have;
         bool const bought = bot->BuyItemFromVendorSlot(plugger->GetGUID(), slot, ITEM_DARK_IRON_ALE_MUG,
                                                        static_cast<uint8>(want), NULL_BAG, NULL_SLOT);
-        bot->GetSession()->SetCurrentVendor(0);
+        bot->GetSession()->SetCurrentVendor(ObjectGuid::Empty, 0);
         if (bought)
             LOG_INFO("playerbots.dungeonclear",
                      "[DC:{}] Grim Guzzler — bought {} Dark Iron Ale Mug(s) from Plugger Spazzring "

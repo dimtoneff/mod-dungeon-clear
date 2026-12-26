@@ -57,82 +57,80 @@ namespace
                                            {LOCK_KEY_SKILL, LOCKTYPE_QUICK_CLOSE, 0},
                                            {LOCK_KEY_SKILL, LOCKTYPE_BLASTING, 300}});
 
-    bool CanOpen(LockFixture const& f, bool lockEnforced,
-                 uint32 heldItem = 0, int32 lockpick = -1)
+    bool CanOpen(LockFixture const& f, uint32 heldItem = 0,
+                 int32 lockpick = -1, uint32 openLockSpell = 0)
     {
         return DcDoorPolicy::CanOpenSlots(
-            f.slots, DcDoorPolicy::LOCK_SLOT_COUNT, lockEnforced,
+            f.slots, DcDoorPolicy::LOCK_SLOT_COUNT,
             [heldItem](uint32 entry) { return heldItem && entry == heldItem; },
+            [openLockSpell](uint32 spellId) { return openLockSpell && spellId == openLockSpell; },
             lockpick);
     }
 }
 
-// An empty lock row imposes no requirement: anyone opens it, and the
-// GO_FLAG_LOCKED flag changes nothing because there is nothing to enforce.
+// An empty lock row imposes no requirement: anyone opens it.
 // This is the Deadmines Factory/Foundry/Mast Room case the old gate refused.
 TEST(DcDoorPolicyTest, EmptyLockOpensForAnyone)
 {
-    EXPECT_TRUE(CanOpen(LOCK_85, /*lockEnforced*/ false));
-    EXPECT_TRUE(CanOpen(LOCK_85, /*lockEnforced*/ true));
+    EXPECT_TRUE(CanOpen(LOCK_85));
 }
 
-// A bare-hands locktype (Quick Open) opens for anyone when the GO is not
-// flagged locked — the Deadmines Heavy Door case.
-TEST(DcDoorPolicyTest, QuickOpenOpensBareHandedWhenUnenforced)
+// A bare-hands locktype (Quick Open) opens for anyone regardless of
+// GO_FLAG_LOCKED — the Deadmines Heavy Door case, matching the core's
+// CanBeReportedUsedBy / CanOpenLockSkill slot adjudication.
+TEST(DcDoorPolicyTest, QuickOpenOpensBareHanded)
 {
-    EXPECT_TRUE(CanOpen(LOCK_86, /*lockEnforced*/ false));
+    EXPECT_TRUE(CanOpen(LOCK_86));
 }
 
-// The same bare-hands slot does NOT count on a GO_FLAG_LOCKED door: flagged
-// gates demand the real key/skill slot.
-TEST(DcDoorPolicyTest, QuickOpenSuppressedWhenLockEnforced)
+// Strat King's Square Gate: the Key to the City, lockpicking 300, or the
+// bare-hands Quick Open slot satisfy a lock case (the live caller still
+// applies GameObject::CanBeUsedDirectlyBy for direct clicks).
+TEST(DcDoorPolicyTest, StratGateKeyLockpickingOrBareHands)
 {
-    EXPECT_FALSE(CanOpen(LOCK_86, /*lockEnforced*/ true));
+    EXPECT_TRUE(CanOpen(LOCK_879));
+    EXPECT_TRUE(CanOpen(LOCK_879, /*heldItem*/ 12382));
+    EXPECT_TRUE(CanOpen(LOCK_879, 0, /*lockpick*/ 300));
+    EXPECT_FALSE(CanOpen(LOCK_879, 0, /*lockpick*/ 299, /*openLockSpell*/ 99999));
 }
 
-// Strat King's Square Gate (flagged locked): bare hands fail despite the
-// Quick Open slot; the Key to the City or lockpicking 300 succeed.
-TEST(DcDoorPolicyTest, StratGateNeedsKeyOrLockpicking)
-{
-    EXPECT_FALSE(CanOpen(LOCK_879, /*lockEnforced*/ true));
-    EXPECT_TRUE(CanOpen(LOCK_879, /*lockEnforced*/ true, /*heldItem*/ 12382));
-    EXPECT_TRUE(CanOpen(LOCK_879, /*lockEnforced*/ true, 0, /*lockpick*/ 300));
-    EXPECT_FALSE(CanOpen(LOCK_879, /*lockEnforced*/ true, 0, /*lockpick*/ 299));
-}
-
-// Herod's Door: Scarlet Key or lockpicking 175. The wrong key does not open.
+// Herod's Door: Scarlet Key, lockpicking 175, or the bare-hands slots.
+// A key-only lock still refuses the wrong key.
 TEST(DcDoorPolicyTest, HerodsDoorKeyOrLockpicking)
 {
-    EXPECT_FALSE(CanOpen(LOCK_299, /*lockEnforced*/ true));
-    EXPECT_TRUE(CanOpen(LOCK_299, /*lockEnforced*/ true, /*heldItem*/ 7146));
-    EXPECT_FALSE(CanOpen(LOCK_299, /*lockEnforced*/ true, /*heldItem*/ 12382));
-    EXPECT_TRUE(CanOpen(LOCK_299, /*lockEnforced*/ true, 0, /*lockpick*/ 175));
+    LockFixture const keyOnly = MakeLock({{LOCK_KEY_ITEM, 7146, 0}});
+    EXPECT_FALSE(CanOpen(keyOnly));
+    EXPECT_TRUE(CanOpen(keyOnly, /*heldItem*/ 7146));
+    EXPECT_FALSE(CanOpen(keyOnly, /*heldItem*/ 12382));
+    EXPECT_TRUE(CanOpen(LOCK_299, /*heldItem*/ 7146));
+    EXPECT_TRUE(CanOpen(LOCK_299, 0, /*lockpick*/ 175));
 }
 
-// Iron Clad Door (flagged locked): only a rogue's lockpicking gets through —
-// the blasting slot (seaforium) is not modelled, the quick-open slot is
-// suppressed by the flag, so everyone else parks and waits for the cannon.
-TEST(DcDoorPolicyTest, IronCladDoorOnlyLockpicking)
+// Iron Clad Door: a rogue's lockpicking or the bare-hands Quick Open slot;
+// the blasting slot (seaforium) is not modelled.
+TEST(DcDoorPolicyTest, IronCladDoorLockpickingOrBareHands)
 {
-    EXPECT_FALSE(CanOpen(LOCK_202, /*lockEnforced*/ true));
-    EXPECT_TRUE(CanOpen(LOCK_202, /*lockEnforced*/ true, 0, /*lockpick*/ 1));
-    EXPECT_FALSE(CanOpen(LOCK_202, /*lockEnforced*/ true, 0, /*lockpick*/ 0));
+    EXPECT_TRUE(CanOpen(LOCK_202));
+    EXPECT_TRUE(CanOpen(LOCK_202, 0, /*lockpick*/ 1));
+    EXPECT_FALSE(CanOpen(LOCK_202, 0, /*lockpick*/ 0, /*openLockSpell*/ 99999));
 }
 
-// A spell-keyed slot is an unsatisfiable requirement for bots, not a free
-// pass through the "no requirement seen" fallthrough.
-TEST(DcDoorPolicyTest, SpellSlotIsARequirement)
+// A spell-keyed slot is unsatisfiable without SPELL_EFFECT_OPEN_LOCK; with
+// that effect it opens, matching GameObject::CanBeReportedUsedBy.
+TEST(DcDoorPolicyTest, SpellSlotNeedsOpenLockEffect)
 {
     LockFixture const spellLock = MakeLock({{LOCK_KEY_SPELL, 12345, 0}});
-    EXPECT_FALSE(CanOpen(spellLock, /*lockEnforced*/ false));
+    EXPECT_FALSE(CanOpen(spellLock));
+    EXPECT_FALSE(CanOpen(spellLock, 0, -1, /*openLockSpell*/ 99999));
+    EXPECT_TRUE(CanOpen(spellLock, 0, -1, /*openLockSpell*/ 12345));
 }
 
 // An item slot with index 0 still marks the lock as requiring something
-// (mirrors Spell::CanOpenLock's reqKey bookkeeping).
+// (mirrors core's typed-slot requirement bookkeeping).
 TEST(DcDoorPolicyTest, ZeroItemIndexStillARequirement)
 {
     LockFixture const oddLock = MakeLock({{LOCK_KEY_ITEM, 0, 0}});
-    EXPECT_FALSE(CanOpen(oddLock, /*lockEnforced*/ false));
+    EXPECT_FALSE(CanOpen(oddLock));
 }
 
 // --- Key-exempt allowlist ---------------------------------------------------
