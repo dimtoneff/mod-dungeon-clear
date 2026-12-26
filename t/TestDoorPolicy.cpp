@@ -84,8 +84,7 @@ TEST(DcDoorPolicyTest, QuickOpenOpensBareHanded)
 }
 
 // Strat King's Square Gate: the Key to the City, lockpicking 300, or the
-// bare-hands Quick Open slot satisfy a lock case (the live caller still
-// applies GameObject::CanBeUsedDirectlyBy for direct clicks).
+// bare-hands Quick Open slot satisfy a lock case.
 TEST(DcDoorPolicyTest, StratGateKeyLockpickingOrBareHands)
 {
     EXPECT_TRUE(CanOpen(LOCK_879));

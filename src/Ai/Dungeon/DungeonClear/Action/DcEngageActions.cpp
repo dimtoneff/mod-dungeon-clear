@@ -185,6 +185,9 @@ namespace
     //     (CanBeReportedUsedBy, GameObject.cpp:1833) additionally accepts
     //     LOCK_KEY_SPELL with SPELL_EFFECT_OPEN_LOCK and bare-hands slots
     //     regardless of GO_FLAG_LOCKED — both are mirrored in DcDoorPolicy.
+    //     Because the module calls GameObject::Use() directly (bypassing the
+    //     client gate), DcDoorPolicy follows the report-use lock adjudication
+    //     so bare-hands doors stay openable.
     //
     // This remains the gate that keeps the tank from force-opening doors it
     // has no business opening: GameObject::Use's door branch toggles the GO
@@ -218,8 +221,7 @@ namespace
             // script/event seals (Uldaman's Seal of Khaz'Mul) the bot must not
             // pop. Default to refusing; open only entries the registry verifies
             // are ordinary player-clickable doors (Scholomance's Iron Gates).
-            return DcEventDoorRegistry::IsLockFreeClickable(go->GetEntry()) &&
-                   go->CanBeUsedDirectlyBy(bot);
+            return DcEventDoorRegistry::IsLockFreeClickable(go->GetEntry());
         }
 
         LockEntry const* lock = sLockStore.LookupEntry(lockId);
@@ -254,9 +256,13 @@ namespace
                 hasOpenLockSpell, lockpick))
             return false;
 
-        // Core's direct-use gate is authoritative for flags, faction, type and
-        // key-item locks (including keys with an on-use OpenLock spell).
-        return go->CanBeUsedDirectlyBy(bot);
+        // Core's CanBeUsedDirectlyBy is the client CMSG_GAMEOBJ_USE gate, which
+        // only honors LOCK_KEY_ITEM. The module calls GameObject::Use() server-side
+        // instead, so DcDoorPolicy's lock adjudication (mirroring core's
+        // CanBeReportedUsedBy: key items, OpenLock spells, bare-hands, picklocking)
+        // is the authority here — applying CanBeUsedDirectlyBy would refuse the
+        // bare-hands doors this policy explicitly opens.
+        return true;
     }
 
     // Returns the stored sticky engage-trash target if it's still a valid pull
