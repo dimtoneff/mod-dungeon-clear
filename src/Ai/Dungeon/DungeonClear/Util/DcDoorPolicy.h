@@ -10,36 +10,27 @@
 
 #include "SharedDefines.h"
 
-// Pure, testable kernel answering "could a human player at this bot's keyboard
-// open this lock?" for door gameobjects. Mirrors the core's lock adjudication
-// (Spell::CanOpenLock) rather than inventing a stricter policy — the previous
-// hand-rolled gate refused locks the game itself hands to every player:
+// Pure, testable kernel answering "could a player at this bot's keyboard satisfy
+// this lock?" Mirrors the lock adjudication of core's GameObject::CanBeReportedUsedBy
+// (GameObject.cpp:1833) and GameObject::CanBeUsedDirectlyBy (GameObject.cpp:1796):
 //
 //   - A lock entry with NO typed slots at all (e.g. lock 85, the Deadmines
-//     Factory/Foundry/Mast Room doors) imposes no requirement; CanOpenLock
-//     returns OK for anyone. reqKey never gets set, so the empty lock falls
-//     through to success.
-//   - A LOCK_KEY_SKILL slot whose locktype is a bare-hands interaction
-//     (Open / Quick Open / Slow Open / kneeling / attacking variants, e.g.
-//     lock 86 on the Deadmines Heavy Doors) maps to SKILL_NONE — no skill
-//     check, any player's click performs it.
-//
-// The one place we are deliberately stricter than a raw CanOpenLock mirror:
-// when the GO carries GO_FLAG_LOCKED the bare-hands slots do NOT count. A
-// flagged-locked gate keeps its bare-hands slot only as cast-time/animation
-// data; the client requires the real key or skill (Stratholme's King's Square
-// Gate, lock 879, carries a Quick Open slot yet demands the Key to the City —
-// same shape on the Deadmines Iron Clad Door, lock 202, which only a rogue
-// picks or the cannon event blows open).
-//
-// Locktypes needing consumables or professions we don't model for doors
-// (Blasting = seaforium, Open Tinkering = engineering, gathering skills)
-// never satisfy a slot here; a door gated only by those parks the run and
-// asks the human, which is the safe default.
+//     Factory/Foundry/Mast Room doors) imposes no requirement; anyone opens it.
+//   - A LOCK_KEY_ITEM slot is satisfied by holding the key item (subject to
+//     GameObject::CanBeUsedDirectlyBy's extra refusal of keys whose on-use spell
+//     has SPELL_EFFECT_OPEN_LOCK, which the live caller enforces via core).
+//   - A LOCK_KEY_SPELL slot with SPELL_EFFECT_OPEN_LOCK and a bare-hands
+//     LOCK_KEY_SKILL slot (Quick/Slow Open, kneeling, attacking variants) are
+//     satisfied regardless of GO_FLAG_LOCKED — core checks GO_FLAG_LOCKED only
+//     for whether to inspect the lock, not to suppress those slots.
+//   - LOCK_KEY_SKILL with LOCKTYPE_PICKLOCK needs the bot's lockpicking skill;
+//     consumable/profession locktypes (blasting, engineering, gathering) are
+//     never satisfied here, so a door gated only by those parks and asks the human.
 namespace DcDoorPolicy
 {
     // One decoded Lock.dbc case: LOCK_KEY_* discriminator, its Index (item
-    // entry for ITEM, LockType for SKILL), and the required skill value.
+    // entry for ITEM, spell id for SPELL, LockType for SKILL), and the
+    // required skill value.
     struct LockSlot
     {
         uint8 keyType = 0;
@@ -70,16 +61,16 @@ namespace DcDoorPolicy
         }
     }
 
-    // Slot walk mirroring Spell::CanOpenLock: any satisfied slot opens; a lock
+    // Slot walk mirroring core's lock checks: any satisfied slot opens; a lock
     // whose slots are all untyped imposed no requirement and opens for anyone.
     //
-    //   lockEnforced  — the GO carries GO_FLAG_LOCKED (suppresses bare-hands
-    //                   slots, see the header comment).
-    //   hasKeyItem    — callable, uint32 item entry -> bool (in the bot's bags).
-    //   lockpickSkill — the bot's lockpicking value, or -1 when unskilled.
-    template <typename HasItemFn>
-    bool CanOpenSlots(LockSlot const* slots, std::size_t count, bool lockEnforced,
-                      HasItemFn&& hasKeyItem, int32 lockpickSkill)
+    //   hasKeyItem        — callable, uint32 item entry -> bool (in the bot's bags).
+    //   hasOpenLockSpell  — callable, uint32 spell id -> bool with SPELL_EFFECT_OPEN_LOCK.
+    //   lockpickSkill     — the bot's lockpicking value, or -1 when unskilled.
+    template <typename HasItemFn, typename HasOpenLockSpellFn>
+    bool CanOpenSlots(LockSlot const* slots, std::size_t count,
+                      HasItemFn&& hasKeyItem, HasOpenLockSpellFn&& hasOpenLockSpell,
+                      int32 lockpickSkill)
     {
         bool requirementSeen = false;
         for (std::size_t i = 0; i < count; ++i)
@@ -92,6 +83,11 @@ namespace DcDoorPolicy
                         return true;
                     requirementSeen = true;
                     break;
+                case LOCK_KEY_SPELL:
+                    requirementSeen = true;
+                    if (slot.index && hasOpenLockSpell(slot.index))
+                        return true;
+                    break;
                 case LOCK_KEY_SKILL:
                     requirementSeen = true;
                     if (slot.index == LOCKTYPE_PICKLOCK)
@@ -101,16 +97,8 @@ namespace DcDoorPolicy
                             return true;
                     }
                     else if (IsBareHandsLockType(slot.index))
-                    {
-                        if (!lockEnforced)
-                            return true;
-                    }
+                        return true;
                     // Consumable / profession locktypes: never satisfied here.
-                    break;
-                case LOCK_KEY_SPELL:
-                    // Bots don't model the opening-spell inventory (seaforium
-                    // etc.); treat as an unsatisfiable requirement.
-                    requirementSeen = true;
                     break;
                 default:
                     break;

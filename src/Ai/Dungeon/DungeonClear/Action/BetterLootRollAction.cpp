@@ -74,7 +74,19 @@ bool DcLootRoll::IsVotablePendingRoll(Roll const* roll, Player* bot)
     if (voteItr == roll->playerVote.end() || voteItr->second != NOT_EMITED_YET)
         return false;
 
-    // Group.cpp:1516. A loot object that exists but has been emptied — the
+    // Roll::IsVoteAllowed (Group.cpp:120) enforces rollVoteMask and
+    // _disallowedNeedPlayers via CanPlayerNeed. If no choice is allowed,
+    // CountRollVote (Group.cpp:1585) refuses every vote and this roll can only
+    // settle when the deferred timeout drains it, so asking every tick is a
+    // livelock.
+    ObjectGuid const botGuid = bot->GetGUID();
+    if (!roll->IsVoteAllowed(botGuid, ROLL_PASS) &&
+        !roll->IsVoteAllowed(botGuid, ROLL_GREED) &&
+        !roll->IsVoteAllowed(botGuid, ROLL_NEED) &&
+        !roll->IsVoteAllowed(botGuid, ROLL_DISENCHANT))
+        return false;
+
+    // Group.cpp:1587. A loot object that exists but has been emptied — the
     // corpse looted out from under a still-open roll window — makes
     // CountRollVote bail before it records anything, so a vote here can never
     // land and asking for one every tick is a livelock, not a retry.
@@ -82,12 +94,30 @@ bool DcLootRoll::IsVotablePendingRoll(Roll const* roll, Player* bot)
     // lets this take the Roll const* that Group::GetRolls() hands out on the
     // upstream-shaped core (AC #27579).
     if (Loot* loot = const_cast<Roll*>(roll)->getLoot())
-        if (loot->items.empty())
+        if (loot->items.empty() && loot->quest_items.empty())
             return false;
 
     // The action's own no-vote path: it skips a roll whose template does not
     // resolve, so such a roll must not be reported votable either.
     return sObjectMgr->GetItemTemplate(roll->itemid) != nullptr;
+}
+
+namespace
+{
+    // Downgrade a refused Need/Disenchant to Greed, then Pass, using the same
+    // Roll::IsVoteAllowed check CountRollVote applies before recording a vote.
+    // NOT_VALID means no allowed choice (never passed to CountRollVote).
+    RollVote ResolveAllowedVote(Roll const* roll, ObjectGuid botGuid, RollVote vote)
+    {
+        if (roll->IsVoteAllowed(botGuid, vote))
+            return vote;
+        if (vote != ROLL_GREED && roll->IsVoteAllowed(botGuid, ROLL_GREED))
+            return ROLL_GREED;
+        if (roll->IsVoteAllowed(botGuid, ROLL_PASS))
+            return ROLL_PASS;
+
+        return NOT_VALID;
+    }
 }
 
 bool DungeonClearBetterLootRollAction::isUseful()
@@ -121,6 +151,7 @@ bool DungeonClearBetterLootRollAction::Execute(Event event)
     // which erases the entry and deletes the Roll — so no Roll* may be read
     // after any vote has been cast.
     std::vector<std::pair<ObjectGuid, RollVote>> decided;
+    bool votable = false;
     for (Roll const* roll : group->GetRolls())
     {
         // One predicate with the trigger — see DcLootRoll::IsVotablePendingRoll.
@@ -130,6 +161,7 @@ bool DungeonClearBetterLootRollAction::Execute(Event event)
         // action owning the tick forever.
         if (!DcLootRoll::IsVotablePendingRoll(roll, bot))
             continue;
+        votable = true;
 
         ItemTemplate const* proto = sObjectMgr->GetItemTemplate(roll->itemid);
         // Anything that is not the over-level case is stock's to answer, and
@@ -165,11 +197,16 @@ bool DungeonClearBetterLootRollAction::Execute(Event event)
             default:
                 break;
         }
-        decided.emplace_back(roll->itemGUID, vote);
+
+        RollVote const allowed = ResolveAllowedVote(roll, bot->GetGUID(), vote);
+        if (allowed != NOT_VALID)
+            decided.emplace_back(roll->itemGUID, allowed);
     }
 
+    bool landed = false;
     for (auto const& [itemGuid, vote] : decided)
-        group->CountRollVote(bot->GetGUID(), itemGuid, vote);
+        if (group->CountRollVote(bot->GetGUID(), itemGuid, vote))
+            landed = true;
 
     // Then stock, for every roll this pass left alone. Upstream #2496 turned
     // that from one item per Execute into all of them, and matching it is the
@@ -177,9 +214,11 @@ bool DungeonClearBetterLootRollAction::Execute(Event event)
     // (this action runs off a per-tick trigger, not stock's random one), which
     // is exactly the starvation the one-action-per-tick rule warns about.
     // The rolls voted above are skipped there — CountRollVote has moved them
-    // off NOT_EMITED_YET.
-    bool const stockVoted = LootRollAction::Execute(event);
-    return !decided.empty() || stockVoted;
+    // off NOT_EMITED_YET. Stock reports success for any pending roll it visited,
+    // including ones the shared predicate refuses, so only call it when at
+    // least one roll here is genuinely votable.
+    bool const stockVoted = votable && LootRollAction::Execute(event);
+    return landed || stockVoted;
 }
 
 bool DungeonClearBetterLootRollAction::IsFutureWearable(ItemTemplate const* proto) const

@@ -84,8 +84,9 @@ void RegisterDireMaulEvents(std::vector<DungeonEvent>& out)
     // On-Update GO_SET_GO_STATE(0) swings it to GO_STATE_ACTIVE; autoclose is off
     // so it stays open. GameObject::Use() fires the AI's GossipHello BEFORE any
     // lock/key check (GameObject.cpp), so a plain UseGO opens them — no key
-    // needed, even though both carry GO_FLAG_LOCKED (which is precisely why the
-    // stock DC door machinery won't auto-force them; this event is the only path).
+    // needed, even though both carry GO_FLAG_LOCKED — which is precisely why
+    // core's direct-use gate refuses a normal click and this event is the only
+    // path.
     //
     // CONDITIONAL, not Anchored — these doors sit directly ON the corridor (the
     // tank walks straight into them while pursuing the next boss). An anchored
@@ -265,8 +266,8 @@ void RegisterDireMaulEvents(std::vector<DungeonEvent>& out)
     // Crescent Key, item 18249) — but server-side GameObject::Use() on a DOOR
     // toggles it open with NO lock/key check (the key is a client-only gate), so
     // a bot UseGO opens them without a key, exactly like the Gordok doors. The
-    // stock DC door machinery refuses them (DcDoorPolicy suppresses bare-hands on
-    // GO_FLAG_LOCKED), so this CONDITIONAL event is the only path — and being
+    // stock DC door machinery refuses them (core's direct-use gate requires the
+    // Crescent Key), so this CONDITIONAL event is the only path — and being
     // on-path it must be conditional to preempt the door-blocked stall (rel 31 >
     // 22; an anchored objective can't fire because the shut door truncates the
     // route short of it). Same shape as the Gordok doors. (The third lock-1562

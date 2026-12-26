@@ -534,10 +534,16 @@ bool DungeonEventExecutor::SelectGossip(Player* bot, Creature* npc, int32 option
     uint32 gossipListId = 0;
     if (!ResolveGossipListId(menu, option, gossipListId))
         return false;  // menu/option not ready yet — caller retries
+    GossipMenuItem const* chosen = menu.GetItem(gossipListId);
+    if (!chosen || !bot->HasEnoughMoney(chosen->BoxMoney))
+        return false;  // core refuses a select the bot cannot pay for
 
     // Send the NPC's OWN guid: HandleGossipSelectOptionOpcode rejects the select
     // unless the packet guid equals the open menu's sender GUID, and a real bot's
-    // master isn't targeting this NPC. See the Gossip step note below.
+    // master isn't targeting this NPC. See the Gossip step note below. The menu
+    // id is the open menu's own GetMenuId() — exactly what MiscHandler.cpp:121
+    // compares the packet's menuId against, including C++ submenus whose _menuId
+    // stays at the parent's value.
     auto sendSelect = [&](uint32 menuId, uint32 opt)
     {
         WorldPacket select;
@@ -591,6 +597,9 @@ bool DungeonEventExecutor::SelectGossip(Player* bot, Creature* npc, int32 option
         uint32 subListId = 0;
         if (!ResolveGossipListId(sub, 0, subListId))
             break;  // menu emptied -> nothing left to select
+        GossipMenuItem const* subItem = sub.GetItem(subListId);
+        if (!subItem || !bot->HasEnoughMoney(subItem->BoxMoney))
+            break;  // core would refuse the click and close the gossip
         uint32 const subMenuId = sub.GetMenuId();
         uint32 const subAction = sub.GetMenuItemAction(subListId);
         if (subMenuId == lastMenuId && subAction == lastAction)
@@ -806,22 +815,6 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
                 HopTo(bot, go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
                 return StepResult::Running;
             }
-            // GameObject::Use() silently early-returns on GO_FLAG_NOT_SELECTABLE,
-            // so clicking one is a guaranteed no-op — reporting Done here would
-            // latch the objective complete on a click that never happened and send
-            // the party on to content the click was supposed to unlock. Several
-            // scripted interactables spawn not-selectable and are cleared only by a
-            // prerequisite (Steamvault's access panels, flagged until their own
-            // mini-boss dies). Stay Running so the step's timeout escalates it into
-            // a visible stall the human can act on.
-            if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
-            {
-                LOG_DEBUG("playerbots.dungeonclear",
-                          "[dungeon-clear] {} event-step Use GO {} '{}' is NOT_SELECTABLE "
-                          "— click would be swallowed, holding",
-                          bot->GetName(), go->GetGUID().ToString(), go->GetName());
-                return StepResult::Running;
-            }
             // A GO script that gates on a carried key item refuses a click from an
             // empty bag without a word the headless harness can see (Karazhan's
             // Blackened Urn under mod-individual-progression). Grant it first.
@@ -843,11 +836,32 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
             // EventStep::reportUse.
             if (step.reportUse)
             {
+                if (!bot->CanUseGameObjectNow() || !go->isSpawned() || !go->CanBeReportedUsedBy(bot))
+                {
+                    LOG_DEBUG("playerbots.dungeonclear",
+                              "[dungeon-clear] {} event-step ReportUse GO {} '{}' refused "
+                              "by core's report-use gate, holding",
+                              bot->GetName(), go->GetGUID().ToString(), go->GetName());
+                    return StepResult::Running;
+                }
                 LOG_DEBUG("playerbots.dungeonclear",
                           "[dungeon-clear] {} event-step ReportUse GO {} '{}'",
                           bot->GetName(), go->GetGUID().ToString(), go->GetName());
                 go->AI()->GossipHello(bot, /*reportUse*/ true);
                 return StepResult::Done;
+            }
+            // Event steps call GameObject::Use() directly, deliberately bypassing the
+            // client CMSG_GAMEOBJ_USE gate (that gate's CanBeUsedDirectlyBy would refuse
+            // keyed doors the event exists to open without a key). Keep only the player
+            // state, spawned and NOT_SELECTABLE checks that Use() itself enforces.
+            if (!bot->CanUseGameObjectNow() || !go->isSpawned() ||
+                go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+            {
+                LOG_DEBUG("playerbots.dungeonclear",
+                          "[dungeon-clear] {} event-step Use GO {} '{}' refused by core's "
+                          "Use() guards, holding",
+                          bot->GetName(), go->GetGUID().ToString(), go->GetName());
+                return StepResult::Running;
             }
             LOG_DEBUG("playerbots.dungeonclear",
                       "[dungeon-clear] {} event-step Use GO {} '{}'",

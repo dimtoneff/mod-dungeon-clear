@@ -1023,9 +1023,9 @@ namespace DcEventDoorRegistry
     //     IsLockFreeClickable note for why lock-free is the dangerous shape).
     //   * gameobject_template_addon.flags == 34 (GO_FLAG_LOCKED | NODESPAWN):
     //     no GO_FLAG_NOT_SELECTABLE and no GO_FLAG_INTERACT_COND, so a player
-    //     at the keyboard really can click them. (GO_FLAG_LOCKED is exactly
-    //     what DcDoorPolicy suppresses bare-hands opening on, which is why
-    //     these needed an exemption rather than just working.)
+    //     at the keyboard really can click them. Core's direct-use lock gate
+    //     (GameObject::CanBeUsedDirectlyBy) refuses their key/pick locks
+    //     without the key item, which is why these needed an exemption.)
     //   * No ScriptName. Where an AIName exists it is SmartGameObjectAI whose
     //     only action is a gossip-hello SET_INST_DATA recording wing progress —
     //     and GameObject::Use() runs that GossipHello BEFORE the lock check, so
@@ -1091,8 +1091,8 @@ namespace DcEventDoorRegistry
             // (a conditional UseGO — see DireMaulEvents.cpp). Listing them here
             // is the belt to that braces: the events are Optional, and if one
             // misfires the run used to fall through to the door-blocked
-            // auto-pause because DcDoorPolicy suppresses bare-hands opening on
-            // GO_FLAG_LOCKED. Both paths end in the same GameObject::Use(), so
+            // auto-pause because core's direct-use gate refuses their keyed
+            // locks. Both paths end in the same GameObject::Use(), so
             // whichever fires first wins and the second is a no-op (a Use() on
             // an already-activated door returns early on lootState).
             case 177219:  // Gordok Courtyard Door (lock 1563, Gordok Courtyard Key)
@@ -1107,9 +1107,9 @@ namespace DcEventDoorRegistry
             // --- Blackrock Depths (map 230) ------------------------------
             // Lock 680 — the Shadowforge Key (11000), or lockpicking 250. The
             // key drops from Fineous Darkvire, so a party that killed him could
-            // in principle hold it; a bot party never does, and GO_FLAG_LOCKED
-            // (addon flags 34 on every entry below) makes DcDoorPolicy suppress
-            // the lockpicking slots as well. All five are plain traversal gates:
+            // in principle hold it; a bot party never does, and core's
+            // CanBeUsedDirectlyBy accepts only the key item (addon flags 34 on
+            // every entry below). All five are plain traversal gates:
             // no ScriptName, no autoCloseTime, no SmartAI (bar the lever's), and
             // instance_blackrock_depths only caches two of their GUIDs — the
             // lever's (GoShadowLockGUID) and the Lyceum's (GoLyceumGUID) — and

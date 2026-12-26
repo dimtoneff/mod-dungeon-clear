@@ -145,12 +145,12 @@ void DcLabPuppet::CompleteTeleport()
     Player* human = Human();
     if (!human || !human->IsInWorld() || !human->IsBeingTeleportedNear() || !human->GetSession())
         return;
-    Player* mover = human->m_mover ? human->m_mover->ToPlayer() : nullptr;
-    if (!mover)
-        return;
+    // WorldSession::HandleMoveTeleportAck (MovementHandler.cpp:385) requires
+    // the player's own packed GUID and GetNearTeleportAckCounter(); anything
+    // else is ignored and the near teleport hangs until its 10s timeout.
     WorldPacket ack(MSG_MOVE_TELEPORT_ACK, 20);
-    ack << mover->GetPackGUID();
-    ack << uint32(0);  // flags
+    ack << human->GetPackGUID();
+    ack << human->GetNearTeleportAckCounter();
     ack << uint32(0);  // time
     human->GetSession()->HandleMoveTeleportAck(ack);
 }

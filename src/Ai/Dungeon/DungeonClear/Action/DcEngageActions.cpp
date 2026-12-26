@@ -177,10 +177,14 @@ namespace
     //     plus every keyed door in Scholomance, Stratholme and Dire Maul
     //     North), where the key requirement is deliberately waived so a keyless
     //     tank can still clear the dungeon.
-    //   - GO_FLAG_LOCKED suppresses the bare-hands slots: flagged gates demand
-    //     the real key/skill (Strat's King's Square Gate carries a Quick Open
-    //     slot yet requires the Key to the City — that gate is now key-exempt,
-    //     but the rule still governs every flagged gate not on the list).
+    //   - GO_FLAG_IN_USE, GO_FLAG_NOT_SELECTABLE, GO_FLAG_INTERACT_COND and
+    //     the player-state gates (CanUseGameObjectNow) are enforced against the
+    //     core's own contract, so the module never clicks a door the server
+    //     would drop. Direct use (GameObject::CanBeUsedDirectlyBy,
+    //     GameObject.cpp:1796) only accepts key-item locks; report use
+    //     (CanBeReportedUsedBy, GameObject.cpp:1833) additionally accepts
+    //     LOCK_KEY_SPELL with SPELL_EFFECT_OPEN_LOCK and bare-hands slots
+    //     regardless of GO_FLAG_LOCKED — both are mirrored in DcDoorPolicy.
     //
     // This remains the gate that keeps the tank from force-opening doors it
     // has no business opening: GameObject::Use's door branch toggles the GO
@@ -188,20 +192,22 @@ namespace
     // called on a door this returns true for.
     bool BotCanOpenDoorLikePlayer(Player* bot, GameObject* go)
     {
-        if (!bot || !go)
+        if (!bot || !go || !go->isSpawned() || !bot->CanUseGameObjectNow())
             return false;
         GameObjectTemplate const* info = go->GetGOInfo();
         if (!info || info->type != GAMEOBJECT_TYPE_DOOR)
             return false;
-        // Not-selectable / can't-interact doors are driven purely by the
-        // instance/boss scripting (encounter gates, "kill the boss" doors).
+        // Not-selectable / in-use / can't-interact doors are driven purely by
+        // the instance/boss scripting (encounter gates, "kill the boss" doors).
         // A player can't click them; never force them.
-        if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE) ||
+        if (go->HasGameObjectFlag(GO_FLAG_IN_USE) ||
+            go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE) ||
             go->HasGameObjectFlag(GO_FLAG_INTERACT_COND))
             return false;
 
         // Key-exempt traversal gates (SM Armory/Cathedral): treated as if the
-        // bot held the key. See DcEventDoorRegistry::IsKeyExempt.
+        // bot held the key. See DcEventDoorRegistry::IsKeyExempt. The flags,
+        // player state, spawned state and type gates above already match core.
         if (DcEventDoorRegistry::IsKeyExempt(go->GetEntry()))
             return true;
 
@@ -212,7 +218,8 @@ namespace
             // script/event seals (Uldaman's Seal of Khaz'Mul) the bot must not
             // pop. Default to refusing; open only entries the registry verifies
             // are ordinary player-clickable doors (Scholomance's Iron Gates).
-            return DcEventDoorRegistry::IsLockFreeClickable(go->GetEntry());
+            return DcEventDoorRegistry::IsLockFreeClickable(go->GetEntry()) &&
+                   go->CanBeUsedDirectlyBy(bot);
         }
 
         LockEntry const* lock = sLockStore.LookupEntry(lockId);
@@ -230,12 +237,26 @@ namespace
         int32 const lockpick = bot->HasSkill(SKILL_LOCKPICKING)
                                    ? static_cast<int32>(bot->GetSkillValue(SKILL_LOCKPICKING))
                                    : -1;
-        return DcDoorPolicy::CanOpenSlots(
-            slots, DcDoorPolicy::LOCK_SLOT_COUNT,
-            go->HasGameObjectFlag(GO_FLAG_LOCKED),
-            // Keys aren't consumed by opening, so possession is the requirement.
-            [bot](uint32 itemEntry) { return bot->HasItemCount(itemEntry, 1); },
-            lockpick);
+        auto const hasOpenLockSpell = [](uint32 spellId)
+        {
+            SpellEntry const* spell = sSpellStore.LookupEntry(spellId);
+            if (!spell)
+                return false;
+            for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+                if (spell->Effect[eff] == SPELL_EFFECT_OPEN_LOCK)
+                    return true;
+            return false;
+        };
+        if (!DcDoorPolicy::CanOpenSlots(
+                slots, DcDoorPolicy::LOCK_SLOT_COUNT,
+                // Keys aren't consumed by opening, so possession is the requirement.
+                [bot](uint32 itemEntry) { return bot->HasItemCount(itemEntry, 1); },
+                hasOpenLockSpell, lockpick))
+            return false;
+
+        // Core's direct-use gate is authoritative for flags, faction, type and
+        // key-item locks (including keys with an on-use OpenLock spell).
+        return go->CanBeUsedDirectlyBy(bot);
     }
 
     // Returns the stored sticky engage-trash target if it's still a valid pull
