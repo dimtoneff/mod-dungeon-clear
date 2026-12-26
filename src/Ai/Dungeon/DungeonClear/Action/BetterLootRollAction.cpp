@@ -80,10 +80,10 @@ bool DcLootRoll::IsVotablePendingRoll(Roll const* roll, Player* bot)
     // settle when the deferred timeout drains it, so asking every tick is a
     // livelock.
     ObjectGuid const botGuid = bot->GetGUID();
-    if (!roll->IsVoteAllowed(botGuid, ROLL_PASS) &&
-        !roll->IsVoteAllowed(botGuid, ROLL_GREED) &&
-        !roll->IsVoteAllowed(botGuid, ROLL_NEED) &&
-        !roll->IsVoteAllowed(botGuid, ROLL_DISENCHANT))
+    if (!roll->IsVoteAllowed(botGuid, PASS) &&
+        !roll->IsVoteAllowed(botGuid, GREED) &&
+        !roll->IsVoteAllowed(botGuid, NEED) &&
+        !roll->IsVoteAllowed(botGuid, DISENCHANT))
         return false;
 
     // Group.cpp:1587. A loot object that exists but has been emptied — the
@@ -111,10 +111,10 @@ namespace
     {
         if (roll->IsVoteAllowed(botGuid, vote))
             return vote;
-        if (vote != ROLL_GREED && roll->IsVoteAllowed(botGuid, ROLL_GREED))
-            return ROLL_GREED;
-        if (roll->IsVoteAllowed(botGuid, ROLL_PASS))
-            return ROLL_PASS;
+        if (vote != GREED && roll->IsVoteAllowed(botGuid, GREED))
+            return GREED;
+        if (roll->IsVoteAllowed(botGuid, PASS))
+            return PASS;
 
         return NOT_VALID;
     }
