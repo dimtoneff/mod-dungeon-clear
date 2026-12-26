@@ -514,33 +514,68 @@ bool DcPartyState::HasDeadSameMapMember(Player* bot)
     return false;
 }
 
+namespace
+{
+// A follower with an open window on a finished object is not actively looting;
+// waiting on it stalls the party after the object has been emptied.
+bool IsActivelyLooting(Player* member, Map* map)
+{
+    if (ObjectGuid const lootGuid = member->GetLootGUID())
+    {
+        if (lootGuid.IsCreatureOrVehicle())
+        {
+            Creature* creature = map->GetCreature(lootGuid);
+            return creature && !creature->loot.isLooted();
+        }
+        if (lootGuid.IsGameObject())
+        {
+            GameObject* go = map->GetGameObject(lootGuid);
+            return go && !go->loot.isLooted();
+        }
+        if (lootGuid.IsCorpse())
+        {
+            Corpse* corpse = ObjectAccessor::GetCorpse(*member, lootGuid);
+            return corpse && !corpse->loot.isLooted();
+        }
+        if (lootGuid.IsItem())
+        {
+            Item* item = member->GetItemByGuid(lootGuid);
+            return item && !item->loot.isLooted();
+        }
+        return false;
+    }
+
+    AiObjectContext* memberCtx = GET_PLAYERBOT_AI(member)->GetAiObjectContext();
+    return memberCtx->GetValue<bool>(DcKey::Stock::CanLoot)->Get() ||
+        memberCtx->GetValue<bool>(DcKey::Stock::HasAvailableLoot)->Get();
+}
+}  // namespace
+
 bool DcPartyState::IsAnyPartyMemberLooting(Player* bot)
 {
-    if (!bot)
+    if (!bot || !bot->IsInWorld())
         return false;
     Group* group = bot->GetGroup();
     if (!group)
         return false;  // Solo tank — no followers to wait on.
 
+    Map* map = bot->GetMap();
     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
     {
         Player* member = ref->GetSource();
         if (!member || member == bot)
             continue;
-        if (!member->IsAlive())
+        if (!member->IsInWorld() || !member->IsAlive())
             continue;
-        if (member->GetMapId() != bot->GetMapId())
+        if (member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
             continue;
 
         // Only bot members loot under our coordination; a real player has no
         // PlayerbotAI, so we can't read their loot intent and don't wait on it.
-        PlayerbotAI* memberAI = GET_PLAYERBOT_AI(member);
-        if (!memberAI)
+        if (!GET_PLAYERBOT_AI(member))
             continue;
 
-        AiObjectContext* memberCtx = memberAI->GetAiObjectContext();
-        if (memberCtx->GetValue<bool>(DcKey::Stock::CanLoot)->Get() ||
-            memberCtx->GetValue<bool>(DcKey::Stock::HasAvailableLoot)->Get())
+        if (IsActivelyLooting(member, map))
             return true;
     }
     return false;
@@ -620,7 +655,7 @@ std::string DcPartyState::DescribePartyNotReady(Player* bot,
 }
 std::string DcPartyState::DescribePartyLooting(Player* bot)
 {
-    if (!bot)
+    if (!bot || !bot->IsInWorld())
         return "";
     Group* group = bot->GetGroup();
     if (!group)
@@ -630,23 +665,21 @@ std::string DcPartyState::DescribePartyLooting(Player* bot)
     std::vector<std::string> names;
     size_t extra = 0;
 
+    Map* map = bot->GetMap();
     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
     {
         Player* member = ref->GetSource();
         if (!member || member == bot)
             continue;
-        if (!member->IsAlive())
+        if (!member->IsInWorld() || !member->IsAlive())
             continue;
-        if (member->GetMapId() != bot->GetMapId())
+        if (member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
             continue;
 
-        PlayerbotAI* memberAI = GET_PLAYERBOT_AI(member);
-        if (!memberAI)
+        if (!GET_PLAYERBOT_AI(member))
             continue;  // Real player — we don't drive or wait on their loot.
 
-        AiObjectContext* memberCtx = memberAI->GetAiObjectContext();
-        if (!memberCtx->GetValue<bool>(DcKey::Stock::CanLoot)->Get() &&
-            !memberCtx->GetValue<bool>(DcKey::Stock::HasAvailableLoot)->Get())
+        if (!IsActivelyLooting(member, map))
             continue;
 
         if (names.size() < MAX_NAMED)
