@@ -81,16 +81,14 @@ namespace DcActionShared
     // through to an immediate resubmit from the live position.
     inline constexpr float DC_ASYNC_PATH_START_DRIFT_MAX = 40.0f;
 
-    // Commit-timeout for the loot yield, shared by the tank's advance yield and
-    // the follower's follow-tank yield. After a pull the tank holds until the
-    // WHOLE party has finished looting (see the advance loot-yield block), and
-    // each follower steps off follow to walk in to its own corpses — both for
-    // at most this long. Past it the tank force-advances toward the next boss
-    // and followers resume following, instead of the party parking forever on a
-    // corpse it can't finish (group-loot rolls pending, bags full, un-pickable).
-    // 15s comfortably covers several members each walking in from lootDistance
-    // (15yd / ~7yd/s ≈ 2s) and grabbing multiple items, while still bounding a
-    // wedge. This is the "reasonable timeout, then move on" window.
+    // Default commit-timeout (ms) for the loot yield, exposed via the
+    // DungeonClear.LootYieldTimeout conf/addon setting (seconds, default 15).
+    // After a pull the tank holds until the WHOLE party has finished looting
+    // (see the advance loot-yield block), and each follower steps off follow to
+    // walk in to its own corpses — both for at most this long. Past it the tank
+    // force-advances toward the next boss and followers resume following,
+    // instead of the party parking forever on a corpse it can't finish
+    // (group-loot rolls pending, bags full, un-pickable).
     inline constexpr uint32 DC_LOOT_YIELD_TIMEOUT_MS = 15 * 1000;
 
     // How long a loot the bot abandoned (its yield above timed out on it) stays

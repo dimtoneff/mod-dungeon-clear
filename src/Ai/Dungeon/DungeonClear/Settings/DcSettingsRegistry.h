@@ -107,6 +107,7 @@ inline constexpr DcSettingDef kDcSettings[] =
     { "Enable",                DcType::Bool,   1,   0,   1,  false },
 
     { "LootMinQuality",        DcType::UInt,   0,   0,   6,  true  },
+    { "LootYieldTimeout",      DcType::UInt,  15,   1, 120,  true  },
 
     // Better Loot Rolling. Master toggle for a set of fixes to mod-playerbots'
     // automatic group-loot rolling. Server-only: read straight from conf by the

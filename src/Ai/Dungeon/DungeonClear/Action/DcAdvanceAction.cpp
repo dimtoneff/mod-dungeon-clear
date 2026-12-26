@@ -734,7 +734,8 @@ DungeonClearAdvanceAction::Step DungeonClearAdvanceAction::TryLootYield(AdvanceS
         if (lootYieldStart == 0)
             lootYieldStart = now;
 
-        if (now - lootYieldStart >= DC_LOOT_YIELD_TIMEOUT_MS)
+        uint32 const yieldTimeoutMs = DcSettings::GetUInt(bot, "LootYieldTimeout") * 1000;
+        if (now - lootYieldStart >= yieldTimeoutMs)
         {
             // Waited long enough — give up on THIS corpse so we stop re-arming
             // the yield on it (the corpse<->path ping-pong), then advance past.

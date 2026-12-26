@@ -132,6 +132,20 @@ DungeonClear.RecordDecisions = 0
 DungeonClear.LootMinQuality = 0
 
 #
+#    DungeonClear.LootYieldTimeout
+#        Seconds the tank waits for bots to finish looting after a pull (and
+#        seconds a follower waits on its own loot before rejoining the tank or
+#        returning to camp). Past this timeout the tank force-advances and the
+#        bot skips the corpse so the party does not stall on unlootable or
+#        stuck corpses (e.g. conditional cloth a bot cannot take, full bags, or
+#        pending group rolls). Real players are not waited on here.
+#
+#        Default: 15 (range: 1-120)
+#
+
+DungeonClear.LootYieldTimeout = 15
+
+#
 #    DungeonClear.BetterLootRolling
 #        Master toggle for a set of improvements to mod-playerbots' automatic
 #        group-loot rolling. Off by default (stock rolling).

@@ -332,7 +332,8 @@ bool DungeonClearFollowTankAction::Execute(Event /*event*/)
         if (lootYieldStart == 0)
             lootYieldStart = now;
 
-        if (now - lootYieldStart < DC_LOOT_YIELD_TIMEOUT_MS)
+        uint32 const yieldTimeoutMs = DcSettings::GetUInt(bot, "LootYieldTimeout") * 1000;
+        if (now - lootYieldStart < yieldTimeoutMs)
         {
             // Hand the tick to move-to-loot / open-loot. Don't issue a follow
             // move that would drag the bot off the corpse.
@@ -874,7 +875,8 @@ bool DungeonClearCampHoldActionBase::Execute(Event /*event*/)
             uint32 const nowMs = getMSTime();
             if (lootYieldStart == 0)
                 lootYieldStart = nowMs;
-            if (nowMs - lootYieldStart < DC_LOOT_YIELD_TIMEOUT_MS)
+            uint32 const yieldTimeoutMs = DcSettings::GetUInt(bot, "LootYieldTimeout") * 1000;
+            if (nowMs - lootYieldStart < yieldTimeoutMs)
             {
                 // Hand the tick to move-to-loot / open-loot; do NOT yank back to
                 // camp (that is the ping-pong).
