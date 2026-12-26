@@ -106,7 +106,7 @@ namespace
 {
     // Downgrade a refused Need/Disenchant to Greed, then Pass, using the same
     // Roll::IsVoteAllowed check CountRollVote applies before recording a vote.
-    // MAX_ROLL_TYPE means no allowed choice (never passed to CountRollVote).
+    // NOT_VALID means no allowed choice (never passed to CountRollVote).
     RollVote ResolveAllowedVote(Roll const* roll, ObjectGuid botGuid, RollVote vote)
     {
         if (roll->IsVoteAllowed(botGuid, vote))
@@ -116,7 +116,7 @@ namespace
         if (roll->IsVoteAllowed(botGuid, ROLL_PASS))
             return ROLL_PASS;
 
-        return MAX_ROLL_TYPE;
+        return NOT_VALID;
     }
 }
 
@@ -199,7 +199,7 @@ bool DungeonClearBetterLootRollAction::Execute(Event event)
         }
 
         RollVote const allowed = ResolveAllowedVote(roll, bot->GetGUID(), vote);
-        if (allowed != MAX_ROLL_TYPE)
+        if (allowed != NOT_VALID)
             decided.emplace_back(roll->itemGUID, allowed);
     }
 

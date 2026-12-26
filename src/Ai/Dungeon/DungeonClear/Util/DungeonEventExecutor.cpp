@@ -850,18 +850,16 @@ StepResult DungeonEventExecutor::RunStep(Player* bot, AiObjectContext* context,
                 go->AI()->GossipHello(bot, /*reportUse*/ true);
                 return StepResult::Done;
             }
-            // Core's HandleGameObjectUseOpcode (SpellHandler.cpp:451,468) refuses
-            // clicks from a charmed/spectating/in-flight player or on a GO that
-            // CanBeUsedDirectlyBy rejects (in-use, not-selectable, interact-cond
-            // without ActivateToQuest, hostile, non-usable type, or a lock with
-            // no satisfying key item). Calling Use() past that gate would latch
-            // StepResult::Done on a click the server never accepts; stay Running
-            // so the step's timeout escalates it into a visible stall.
-            if (!bot->CanUseGameObjectNow() || !go->isSpawned() || !go->CanBeUsedDirectlyBy(bot))
+            // Event steps call GameObject::Use() directly, deliberately bypassing the
+            // client CMSG_GAMEOBJ_USE gate (that gate's CanBeUsedDirectlyBy would refuse
+            // keyed doors the event exists to open without a key). Keep only the player
+            // state, spawned and NOT_SELECTABLE checks that Use() itself enforces.
+            if (!bot->CanUseGameObjectNow() || !go->isSpawned() ||
+                go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
             {
                 LOG_DEBUG("playerbots.dungeonclear",
                           "[dungeon-clear] {} event-step Use GO {} '{}' refused by core's "
-                          "direct-use gate, holding",
+                          "Use() guards, holding",
                           bot->GetName(), go->GetGUID().ToString(), go->GetName());
                 return StepResult::Running;
             }
