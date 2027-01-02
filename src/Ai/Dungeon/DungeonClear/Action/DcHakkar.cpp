@@ -25,6 +25,7 @@
 #include "GameObject.h"
 #include "Log.h"
 #include "LootMgr.h"
+#include "LootStore.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
