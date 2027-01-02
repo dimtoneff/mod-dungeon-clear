@@ -81,7 +81,6 @@ protected:
         ON_CALL(*worldMock, GetDataPath()).WillByDefault(::testing::ReturnRef(emptyString));
         ON_CALL(*worldMock, GetRealmName()).WillByDefault(::testing::ReturnRef(emptyString));
         ON_CALL(*worldMock, GetDefaultDbcLocale()).WillByDefault(::testing::Return(LOCALE_enUS));
-        ON_CALL(*worldMock, getRate(::testing::_)).WillByDefault(::testing::Return(1.0f));
         ON_CALL(*worldMock, getBoolConfig(::testing::_)).WillByDefault(::testing::Return(false));
         ON_CALL(*worldMock, getIntConfig(::testing::_)).WillByDefault(::testing::Return(0));
         ON_CALL(*worldMock, getFloatConfig(::testing::_)).WillByDefault(::testing::Return(0.0f));
